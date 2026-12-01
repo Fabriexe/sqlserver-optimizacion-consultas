@@ -1,7 +1,7 @@
 ﻿/* =====================================================================
    02 - Datos ficticios
    Genera datos de forma determinística (siempre los mismos):
-     100.000 clientes · 2.000 productos · 1.500.000 pedidos · ~4.500.000 items
+     100.000 clientes · 2.000 productos · 1.500.000 pedidos · ~4.500.000 items (en promedio 3 por pedido)
    Tarda unos minutos según la máquina.
    Todos los datos son inventados (no hay datos reales de ningún cliente).
    ===================================================================== */
@@ -12,6 +12,9 @@ SET NOCOUNT ON;
 DECLARE @Clientes  INT = 100000,
         @Productos INT = 2000,
         @Pedidos   INT = 1500000;
+
+/* Los valores "aleatorios" salen de un hash MD5 de cada número: son siempre
+   los mismos en cada ejecución (determinísticos) y están bien distribuidos. */
 
 /* Tabla de números (tally) a partir de vistas del sistema. */
 DROP TABLE IF EXISTS #Numeros;
@@ -28,10 +31,10 @@ INSERT INTO dbo.Clientes (ClienteId, Nombre, Email, Provincia, FechaAlta)
 SELECT  n.i,
         CONCAT(N'Cliente ', n.i),
         CONCAT('cliente', n.i, '@ejemplo.com'),
-        CHOOSE(1 + ABS(CHECKSUM(n.i * 13) % 8),
+        CHOOSE(1 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('prov', n.i)) AS BINARY(4)) AS INT) % 8),
                N'Buenos Aires', N'Córdoba', N'Santa Fe', N'Mendoza',
                N'Tucumán', N'Salta', N'Neuquén', N'Entre Ríos'),
-        DATEADD(DAY, ABS(CHECKSUM(n.i * 17) % 1500), CAST('2021-01-01' AS DATE))
+        DATEADD(DAY, ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('alta', n.i)) AS BINARY(4)) AS INT) % 1500), CAST('2021-01-01' AS DATE))
 FROM #Numeros AS n
 WHERE n.i <= @Clientes;
 
@@ -39,21 +42,21 @@ PRINT 'Insertando productos...';
 INSERT INTO dbo.Productos (ProductoId, Nombre, Precio)
 SELECT  n.i,
         CONCAT(N'Producto ', n.i),
-        CAST(500 + ABS(CHECKSUM(n.i * 23) % 99500) AS DECIMAL(10, 2))
+        CAST(500 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('precio', n.i)) AS BINARY(4)) AS INT) % 99500) AS DECIMAL(10, 2))
 FROM #Numeros AS n
 WHERE n.i <= @Productos;
 
 PRINT 'Insertando pedidos...';
 INSERT INTO dbo.Pedidos (PedidoId, ClienteId, Fecha, Estado, Canal, Total)
 SELECT  n.i,
-        1 + ABS(CHECKSUM(n.i * 31) % @Clientes),
+        1 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('cli', n.i)) AS BINARY(4)) AS INT) % @Clientes),
         -- 2023-01-01 + hasta 3 años (1.576.800 minutos)
-        DATEADD(MINUTE, ABS(CHECKSUM(n.i * 37) % 1576800), CAST('2023-01-01' AS DATETIME2(0))),
-        CHOOSE(1 + ABS(CHECKSUM(n.i * 41) % 10),
+        DATEADD(MINUTE, ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('fecha', n.i)) AS BINARY(4)) AS INT) % 1576800), CAST('2023-01-01' AS DATETIME2(0))),
+        CHOOSE(1 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('estado', n.i)) AS BINARY(4)) AS INT) % 10),
                'PAGADO', 'PAGADO', 'PAGADO', 'PAGADO',
                'ENVIADO', 'ENVIADO', 'ENVIADO',
                'PENDIENTE', 'PENDIENTE', 'CANCELADO'),
-        CHOOSE(1 + ABS(CHECKSUM(n.i * 43) % 3), 'WEB', 'MERCADOLIBRE', 'TIENDANUBE'),
+        CHOOSE(1 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('canal', n.i)) AS BINARY(4)) AS INT) % 3), 'WEB', 'MERCADOLIBRE', 'TIENDANUBE'),
         0
 FROM #Numeros AS n;
 
@@ -65,9 +68,9 @@ SELECT  p.PedidoId,
         pr.Precio
 FROM dbo.Pedidos AS p
 JOIN (VALUES (1), (2), (3), (4), (5)) AS v (k)
-     ON v.k <= 1 + p.PedidoId % 5
-CROSS APPLY (SELECT 1 + ABS(CHECKSUM(p.PedidoId * 7  + v.k) % @Productos) AS ProductoId,
-                    1 + ABS(CHECKSUM(p.PedidoId * 11 + v.k) % 4)          AS Cantidad) AS r
+     ON v.k <= 1 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('items', p.PedidoId)) AS BINARY(4)) AS INT) % 5)
+CROSS APPLY (SELECT 1 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('prod', p.PedidoId, '-', v.k)) AS BINARY(4)) AS INT) % @Productos) AS ProductoId,
+                    1 + ABS(CAST(CAST(HASHBYTES('MD5', CONCAT('cant', p.PedidoId, '-', v.k)) AS BINARY(4)) AS INT) % 4)          AS Cantidad) AS r
 JOIN dbo.Productos AS pr
      ON pr.ProductoId = r.ProductoId;
 

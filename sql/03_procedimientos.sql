@@ -67,8 +67,10 @@ GO
       en lugar de una función por fila.
    4) Primero se reduce a los pedidos del rango y recién después se
       agrupa y se une con Clientes (sólo para el Top N).
-   5) OPTION (RECOMPILE): el filtro opcional (@Estado IS NULL OR ...)
-      obtiene un plan óptimo para los valores de cada ejecución.
+   Nota: el filtro opcional (@Estado IS NULL OR ...) no necesita
+   OPTION (RECOMPILE): con el índice por Fecha, el plan es el mismo
+   (seek por rango + filtro residual) haya o no un estado, y así se
+   evita recompilar en cada llamada.
    --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE dbo.ReporteVentas_Rapido
     @Desde  DATE,
@@ -120,8 +122,7 @@ BEGIN
     FROM PorCliente   AS pc
     JOIN dbo.Clientes AS c
          ON c.ClienteId = pc.ClienteId
-    ORDER BY pc.TotalFacturado DESC, c.ClienteId
-    OPTION (RECOMPILE);
+    ORDER BY pc.TotalFacturado DESC, c.ClienteId;
 END;
 GO
 
