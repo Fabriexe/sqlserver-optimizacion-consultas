@@ -58,7 +58,7 @@ CREATE INDEX IX_PedidoItems_PedidoId ON dbo.PedidoItems (PedidoId) INCLUDE (Cant
 ```
 Con `INCLUDE`, todo lo que el reporte necesita está en el índice: no hay que volver a la tabla (*key lookups*).
 
-Además, la versión rápida usa `OPTION (RECOMPILE)` para que el filtro opcional `(@Estado IS NULL OR ...)` obtenga un plan bueno tanto cuando se filtra por estado como cuando no.
+El filtro opcional `(@Estado IS NULL OR ...)` no necesita `OPTION (RECOMPILE)`: con el índice por `Fecha` el plan es el mismo (seek por rango + filtro residual) haya o no un estado, y se evita recompilar en cada llamada.
 
 ---
 
@@ -66,12 +66,11 @@ Además, la versión rápida usa `OPTION (RECOMPILE)` para que el filtro opciona
 
 El benchmark ejecuta cada versión 3 veces, toma el mejor tiempo y **falla si los resultados no son idénticos**. Se mide en dos escenarios: con el índice original de la FK solamente, y con los índices del paso 04.
 
-| Escenario | Lento | Rápido | Mejora |
-|---|---|---|---|
-| Sin índices nuevos | _pendiente_ | _pendiente_ | _pendiente_ |
-| Con índices (paso 04) | _pendiente_ | _pendiente_ | _pendiente_ |
+**Validación:** los scripts se ejecutaron en **SQL Server 2022** (db<>fiddle) con una versión reducida de los datos (30.000 pedidos y ~90.000 ítems, por el límite de tiempo de ese servicio). En los dos escenarios las versiones lenta y rápida devolvieron **exactamente los mismos 100 clientes con los mismos valores**.
 
-> Los tiempos dependen del hardware. Ejecutá `run.ps1` para obtener los de tu máquina; la salida completa queda en `resultados.txt`.
+A esa escala los tiempos son de pocas decenas de milisegundos y no son representativos: la diferencia aparece con volumen. Para medir con el volumen completo (1,5 M de pedidos) ejecutá `run.ps1` en un SQL Server propio; la salida queda en `resultados.txt`.
+
+> SQL Server 2019+ puede "inlinear" la función escalar (Scalar UDF Inlining), lo que achica parte de la diferencia en versiones nuevas. El filtro no sargable y la falta de índice siguen obligando a leer la tabla completa.
 
 ---
 
@@ -92,7 +91,7 @@ Para ver la diferencia en los planes de ejecución, en SSMS activá **"Incluir p
 EXEC dbo.ReporteVentas_Lento  @Desde = '2024-01-01', @Hasta = '2024-03-31', @Estado = 'PAGADO';
 EXEC dbo.ReporteVentas_Rapido @Desde = '2024-01-01', @Hasta = '2024-03-31', @Estado = 'PAGADO';
 ```
-La lenta muestra un *Clustered Index Scan* sobre `Pedidos` y la función ejecutándose por fila; la rápida, un *Index Seek* sobre `IX_Pedidos_Fecha`.
+La lenta muestra un *Scan* completo sobre `Pedidos` (y, en versiones sin inlining, la función ejecutándose por fila); la rápida, un *Index Seek* por rango sobre `IX_Pedidos_Fecha`.
 
 ## Estructura
 
